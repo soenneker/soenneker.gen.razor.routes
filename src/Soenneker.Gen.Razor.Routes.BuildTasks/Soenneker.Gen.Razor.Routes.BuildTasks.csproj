@@ -19,6 +19,6 @@
         <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="11.0.0" />
         <PackageReference Include="Microsoft.Extensions.Logging.Console" Version="11.0.0" />
         <PackageReference Include="Soenneker.Utils.Directory" Version="11.0.990" />
-        <PackageReference Include="Soenneker.Utils.File" Version="11.0.2354" />
+        <PackageReference Include="Soenneker.Utils.File" Version="11.0.2355" />
     </ItemGroup>
 </Project>
