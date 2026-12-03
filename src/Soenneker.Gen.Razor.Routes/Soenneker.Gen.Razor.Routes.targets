@@ -26,7 +26,28 @@
         <_RazorRoutesIncludeDynamicRoutesArg> --includeDynamicRoutes &quot;$(RazorRoutesIncludeDynamicRoutes)&quot;</_RazorRoutesIncludeDynamicRoutesArg>
     </PropertyGroup>
 
+    <Target Name="_PrepareRazorRoutesInputs">
+        <PropertyGroup>
+            <_RazorRoutesRoot>$([MSBuild]::NormalizeDirectory('$(_RazorRoutesProjectDir)', '$(RazorRoutesBlazorAppDirectory)'))</_RazorRoutesRoot>
+            <_RazorRoutesOutput>$([MSBuild]::NormalizePath('$(_RazorRoutesProjectDir)', '$(RazorRoutesOutputPath)'))</_RazorRoutesOutput>
+            <_RazorRoutesCache>$(IntermediateOutputPath)$(MSBuildProjectName).RazorRoutes</_RazorRoutesCache>
+        </PropertyGroup>
+        <Error Condition="!Exists('$(_RazorRoutesRoot)')" Text="Blazor app directory not found: $(_RazorRoutesRoot)" />
+        <ItemGroup>
+            <_RazorRoutesPages Include="$(_RazorRoutesRoot)**/*.razor"
+                               Exclude="$(_RazorRoutesRoot)**/bin/**;$(_RazorRoutesRoot)**/obj/**;$(_RazorRoutesRoot)**/node_modules/**;$(_RazorRoutesRoot)**/.git/**" />
+            <FileWrites Include="$(_RazorRoutesCache).inputs;$(_RazorRoutesCache).stamp" />
+        </ItemGroup>
+        <!-- Membership is an input too: a deleted page has no timestamp to compare. -->
+        <MakeDir Directories="$(IntermediateOutputPath)" />
+        <WriteLinesToFile File="$(_RazorRoutesCache).inputs" Overwrite="true" WriteOnlyWhenDifferent="true"
+                          Lines="$(_RazorRoutesRoot);$(_RazorRoutesOutput);$(RazorRoutesIncludeDynamicRoutes);$(RazorRoutesBuildTasksExecutablePath);@(_RazorRoutesPages)" />
+    </Target>
+
     <Target Name="RunRazorRoutesGeneratorBuildTasks"
+            DependsOnTargets="_PrepareRazorRoutesInputs"
+            Inputs="$(_RazorRoutesCache).inputs;@(_RazorRoutesPages);$(RazorRoutesBuildTasksExecutablePath);$(MSBuildThisFileFullPath);$(_RazorRoutesOutput)"
+            Outputs="$(_RazorRoutesCache).stamp"
             BeforeTargets="BeforeBuild"
             Condition="'$(DesignTimeBuild)'!='true' and '$(IsCrossTargetingBuild)'!='true' and '$(RazorRoutesEnabled)'=='true'">
 
@@ -46,6 +67,7 @@
               StandardOutputImportance="high"
               StandardErrorImportance="high"
               Command='&quot;$(RazorRoutesBuildTasksExecutablePath)&quot; --projectDir &quot;$(_RazorRoutesProjectDir)&quot;$(_RazorRoutesBlazorAppDirectoryArg)$(_RazorRoutesOutputPathArg)$(_RazorRoutesIncludeDynamicRoutesArg)' />
+        <Touch Files="$(_RazorRoutesCache).stamp" AlwaysCreate="true" />
     </Target>
     <Target Name="ValidateSoennekerGenRazorRoutesTargetFramework" BeforeTargets="PrepareForBuild;CoreCompile"
             Condition="'$(TargetFramework)' != '' and '$(IsCrossTargetingBuild)' != 'true'">
