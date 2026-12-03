@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -67,7 +68,10 @@ public sealed class RazorRoutesGeneratorWriteRunner : IRazorRoutesGeneratorWrite
             cancellationToken.ThrowIfCancellationRequested();
 
             string content = await _fileUtil.Read(file, log: false, cancellationToken);
-            content = _razorCommentRegex.Replace(content, string.Empty);
+            if (content.Contains("@*", StringComparison.Ordinal))
+                content = _razorCommentRegex.Replace(content, string.Empty);
+            if (!content.Contains("@page", StringComparison.Ordinal))
+                continue;
             MatchCollection routeMatches = _pageRegex.Matches(content);
 
             foreach (Match routeMatch in routeMatches)
@@ -115,7 +119,15 @@ public sealed class RazorRoutesGeneratorWriteRunner : IRazorRoutesGeneratorWrite
             await _directoryUtil.Create(outputDirectory, log: false, cancellationToken);
 
         string text = routes.Count == 0 ? "" : string.Join(Environment.NewLine, routes) + Environment.NewLine;
-        await _fileUtil.WriteAtomically(outputPath, text, log: false, cancellationToken);
+        byte[] bytes = Encoding.UTF8.GetBytes(text);
+        if (await _fileUtil.Exists(outputPath, cancellationToken))
+        {
+            byte[] existing = await _fileUtil.ReadToBytes(outputPath, log: false, cancellationToken);
+            if (existing.AsSpan().SequenceEqual(bytes))
+                return;
+        }
+
+        await _fileUtil.WriteAtomically(outputPath, bytes, log: false, cancellationToken);
     }
 
     private static string GetFullPath(string path, string basePath)
