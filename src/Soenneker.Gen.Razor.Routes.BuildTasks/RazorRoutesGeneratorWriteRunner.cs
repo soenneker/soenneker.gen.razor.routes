@@ -72,11 +72,9 @@ public sealed class RazorRoutesGeneratorWriteRunner : IRazorRoutesGeneratorWrite
                 content = _razorCommentRegex.Replace(content, string.Empty);
             if (!content.Contains("@page", StringComparison.Ordinal))
                 continue;
-            MatchCollection routeMatches = _pageRegex.Matches(content);
-
-            foreach (Match routeMatch in routeMatches)
+            for (Match routeMatch = _pageRegex.Match(content); routeMatch.Success; routeMatch = routeMatch.NextMatch())
             {
-                string route = routeMatch.Groups["route"].Value.Trim();
+                string route = routeMatch.Groups["route"].ValueSpan.Trim().ToString();
                 if (route.Length == 0)
                     continue;
 
@@ -112,14 +110,24 @@ public sealed class RazorRoutesGeneratorWriteRunner : IRazorRoutesGeneratorWrite
         }
     }
 
-    private async ValueTask WriteRoutes(string outputPath, IReadOnlyCollection<string> routes, CancellationToken cancellationToken)
+    private async ValueTask WriteRoutes(string outputPath, List<string> routes, CancellationToken cancellationToken)
     {
         string? outputDirectory = Path.GetDirectoryName(outputPath);
         if (!string.IsNullOrWhiteSpace(outputDirectory))
             await _directoryUtil.Create(outputDirectory, log: false, cancellationToken);
 
-        string text = routes.Count == 0 ? "" : string.Join(Environment.NewLine, routes) + Environment.NewLine;
-        byte[] bytes = Encoding.UTF8.GetBytes(text);
+        int size = checked(routes.Count * Environment.NewLine.Length);
+        foreach (string route in routes)
+            size = checked(size + Encoding.UTF8.GetByteCount(route));
+
+        byte[] bytes = GC.AllocateUninitializedArray<byte>(size);
+        int offset = 0;
+        foreach (string route in routes)
+        {
+            offset += Encoding.UTF8.GetBytes(route, bytes.AsSpan(offset));
+            offset += Encoding.UTF8.GetBytes(Environment.NewLine, bytes.AsSpan(offset));
+        }
+
         if (await _fileUtil.Exists(outputPath, cancellationToken))
         {
             byte[] existing = await _fileUtil.ReadToBytes(outputPath, log: false, cancellationToken);
