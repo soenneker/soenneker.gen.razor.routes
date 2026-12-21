@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -13,10 +12,14 @@ using Soenneker.Utils.File.Abstract;
 namespace Soenneker.Gen.Razor.Routes.BuildTasks;
 
 /// <inheritdoc cref="IRazorRoutesGeneratorWriteRunner" />
-public sealed class RazorRoutesGeneratorWriteRunner : IRazorRoutesGeneratorWriteRunner
+public sealed partial class RazorRoutesGeneratorWriteRunner : IRazorRoutesGeneratorWriteRunner
 {
-    private static readonly Regex _pageRegex = new(@"^\s*@page\s+""(?<route>[^""]+)""", RegexOptions.Compiled | RegexOptions.Multiline);
-    private static readonly Regex _razorCommentRegex = new(@"@\*.*?\*@", RegexOptions.Compiled | RegexOptions.Singleline);
+    [GeneratedRegex(@"^\s*@page\s+""[^""]+""", RegexOptions.Multiline)]
+    private static partial Regex PageRegex();
+
+    [GeneratedRegex(@"@\*.*?\*@", RegexOptions.Singleline)]
+    private static partial Regex RazorCommentRegex();
+
     private readonly IFileUtil _fileUtil;
     private readonly IDirectoryUtil _directoryUtil;
 
@@ -69,19 +72,16 @@ public sealed class RazorRoutesGeneratorWriteRunner : IRazorRoutesGeneratorWrite
 
             string content = await _fileUtil.Read(file, log: false, cancellationToken);
             if (content.Contains("@*", StringComparison.Ordinal))
-                content = _razorCommentRegex.Replace(content, string.Empty);
+                content = RazorCommentRegex().Replace(content, string.Empty);
             if (!content.Contains("@page", StringComparison.Ordinal))
                 continue;
-            for (Match routeMatch = _pageRegex.Match(content); routeMatch.Success; routeMatch = routeMatch.NextMatch())
+            var lookup = routes.GetAlternateLookup<ReadOnlySpan<char>>();
+            foreach (ValueMatch match in PageRegex().EnumerateMatches(content))
             {
-                string route = routeMatch.Groups["route"].ValueSpan.Trim().ToString();
-                if (route.Length == 0)
-                    continue;
-
-                if (!includeDynamicRoutes && IsDynamicRoute(route))
-                    continue;
-
-                routes.Add(route);
+                ReadOnlySpan<char> directive = content.AsSpan(match.Index, match.Length);
+                ReadOnlySpan<char> route = directive[(directive.IndexOf('"') + 1)..^1].Trim();
+                if (!route.IsEmpty && (includeDynamicRoutes || !route.ContainsAny('{', '*')))
+                    lookup.Add(route);
             }
         }
 
@@ -99,7 +99,7 @@ public sealed class RazorRoutesGeneratorWriteRunner : IRazorRoutesGeneratorWrite
 
         foreach (string childDirectory in Directory.EnumerateDirectories(directory))
         {
-            string name = Path.GetFileName(childDirectory);
+            ReadOnlySpan<char> name = Path.GetFileName(childDirectory.AsSpan());
             if (IsExcludedDirectoryName(name))
                 continue;
 
@@ -144,12 +144,7 @@ public sealed class RazorRoutesGeneratorWriteRunner : IRazorRoutesGeneratorWrite
         return Path.IsPathRooted(path) ? Path.GetFullPath(path) : Path.GetFullPath(Path.Combine(basePath, path));
     }
 
-    private static bool IsDynamicRoute(string route)
-    {
-        return route.Contains('{', StringComparison.Ordinal) || route.Contains('*', StringComparison.Ordinal);
-    }
-
-    private static bool IsExcludedDirectoryName(string name)
+    private static bool IsExcludedDirectoryName(ReadOnlySpan<char> name)
     {
         return name.Equals("obj", StringComparison.OrdinalIgnoreCase) ||
                name.Equals("bin", StringComparison.OrdinalIgnoreCase) ||
