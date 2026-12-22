@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Enumeration;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -92,22 +93,13 @@ public sealed partial class RazorRoutesGeneratorWriteRunner : IRazorRoutesGenera
 
     private static IEnumerable<string> EnumerateRazorFiles(string directory)
     {
-        foreach (string file in Directory.EnumerateFiles(directory, "*.razor", SearchOption.TopDirectoryOnly))
+        var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = false, AttributesToSkip = 0 };
+        return new FileSystemEnumerable<string>(directory, static (ref FileSystemEntry entry) => entry.ToFullPath(), options)
         {
-            yield return file;
-        }
-
-        foreach (string childDirectory in Directory.EnumerateDirectories(directory))
-        {
-            ReadOnlySpan<char> name = Path.GetFileName(childDirectory.AsSpan());
-            if (IsExcludedDirectoryName(name))
-                continue;
-
-            foreach (string file in EnumerateRazorFiles(childDirectory))
-            {
-                yield return file;
-            }
-        }
+            ShouldRecursePredicate = static (ref FileSystemEntry entry) => !IsExcludedDirectoryName(entry.FileName),
+            ShouldIncludePredicate = static (ref FileSystemEntry entry) =>
+                !entry.IsDirectory && FileSystemName.MatchesWin32Expression("*.razor", entry.FileName, OperatingSystem.IsWindows())
+        };
     }
 
     private async ValueTask WriteRoutes(string outputPath, List<string> routes, CancellationToken cancellationToken)
@@ -168,7 +160,7 @@ public sealed partial class RazorRoutesGeneratorWriteRunner : IRazorRoutesGenera
 
     private static Dictionary<string, string> ParseArgs(string[] args)
     {
-        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var map = new Dictionary<string, string>(args.Length / 2, StringComparer.OrdinalIgnoreCase);
         for (var i = 0; i < args.Length; i++)
         {
             if (args[i].StartsWith("--", StringComparison.Ordinal) && i + 1 < args.Length)
