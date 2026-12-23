@@ -67,24 +67,28 @@ public sealed partial class RazorRoutesGeneratorWriteRunner : IRazorRoutesGenera
     {
         var routes = new HashSet<string>(StringComparer.Ordinal);
 
-        foreach (string file in EnumerateRazorFiles(blazorAppDir))
+        await Parallel.ForEachAsync(EnumerateRazorFiles(blazorAppDir), new ParallelOptions
         {
-            cancellationToken.ThrowIfCancellationRequested();
-
-            string content = await _fileUtil.Read(file, log: false, cancellationToken);
+            MaxDegreeOfParallelism = Math.Min(Environment.ProcessorCount, 8),
+            CancellationToken = cancellationToken
+        }, async (file, token) =>
+        {
+            string content = await _fileUtil.Read(file, log: false, token);
             if (content.Contains("@*", StringComparison.Ordinal))
                 content = RazorCommentRegex().Replace(content, string.Empty);
             if (!content.Contains("@page", StringComparison.Ordinal))
-                continue;
-            var lookup = routes.GetAlternateLookup<ReadOnlySpan<char>>();
+                return;
             foreach (ValueMatch match in PageRegex().EnumerateMatches(content))
             {
                 ReadOnlySpan<char> directive = content.AsSpan(match.Index, match.Length);
                 ReadOnlySpan<char> route = directive[(directive.IndexOf('"') + 1)..^1].Trim();
                 if (!route.IsEmpty && (includeDynamicRoutes || !route.ContainsAny('{', '*')))
-                    lookup.Add(route);
+                {
+                    lock (routes)
+                        routes.GetAlternateLookup<ReadOnlySpan<char>>().Add(route);
+                }
             }
-        }
+        });
 
         var result = new List<string>(routes);
         result.Sort(StringComparer.Ordinal);
