@@ -1,3 +1,6 @@
+using Soenneker.Utils.Path;
+using Microsoft.Extensions.Logging.Abstractions;
+using Soenneker.Utils.Directory.Abstract;
 using Soenneker.Utils.File.Abstract;
 using System;
 using System.IO;
@@ -14,6 +17,8 @@ namespace Soenneker.Gen.Razor.Routes.Tests;
 
 public sealed class RazorRoutesGeneratorTests : UnitTest
 {
+    private static readonly IDirectoryUtil _directories = new Soenneker.Utils.Directory.DirectoryUtil(new PathUtil(), NullLogger<Soenneker.Utils.Directory.DirectoryUtil>.Instance);
+
     [Test]
     public async ValueTask Generates_routes_txt_from_configured_blazor_app(CancellationToken cancellationToken)
     {
@@ -33,9 +38,9 @@ public sealed class RazorRoutesGeneratorTests : UnitTest
 
         try
         {
-            Directory.CreateDirectory(consumerDir);
-            Directory.CreateDirectory(pagesDir);
-            Directory.CreateDirectory(Path.Combine(blazorAppDir, "obj"));
+            await _directories.Create(consumerDir, cancellationToken: cancellationToken);
+            await _directories.Create(pagesDir, cancellationToken: cancellationToken);
+            await _directories.Create(Path.Combine(blazorAppDir, "obj"), cancellationToken: cancellationToken);
 
             await serviceProvider.GetRequiredService<IFileUtil>().Write(Path.Combine(pagesDir, "Home.razor"), """
                 @page "/"
@@ -84,8 +89,8 @@ public sealed class RazorRoutesGeneratorTests : UnitTest
         }
         finally
         {
-            if (Directory.Exists(tempDir))
-                Directory.Delete(tempDir, recursive: true);
+            if (await _directories.Exists(tempDir))
+                await _directories.Delete(tempDir);
         }
     }
 }
